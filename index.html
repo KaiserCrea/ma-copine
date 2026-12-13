@@ -170,7 +170,7 @@ nav svg{width:1.55rem;height:1.55rem}
 
 /* ---------- Outils ---------- */
 const KEY='maCopine_v1';
-const VERSION='1.1';
+const VERSION='1.2';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>String(Math.round((+n||0)*10)/10).replace('.',',');
@@ -286,7 +286,8 @@ const STARTER={};Object.keys(STARTER_NAMES).forEach(m=>{STARTER[m]=STARTER_NAMES
 function defaults(){
   return {
     version:1,
-    profile:{prenom:'Catherine',naissance:'1958-09-22',taille:155,poids:72,activite:'active',medecinOn:false,medecinVal:'',texte:1},
+    profile:{prenom:'Catherine',naissance:'1958-09-22',taille:155,poids:72,activite:'active',medecinOn:false,medecinVal:'',texte:1,autoPoids:true},
+    weights:[],
     foods:BASE.map((b,i)=>({id:'b'+i,cat:b[0],nom:b[1],portion:b[2],p:b[3],kcal:b[4],fav:!!b[5]})),
     habits:[],
     days:{},
@@ -305,7 +306,7 @@ function load(){
 function fix(s){
   const d=defaults();
   s.profile=Object.assign({},d.profile,s.profile||{});
-  s.habits=s.habits||[];s.days=s.days||{};s.analyses=s.analyses||[];
+  s.habits=s.habits||[];s.days=s.days||{};s.analyses=s.analyses||[];s.weights=s.weights||[];
   return s;
 }
 let S=load();
@@ -318,10 +319,22 @@ function age(){
   if(n.getMonth()<b.getMonth()||(n.getMonth()===b.getMonth()&&n.getDate()<b.getDate()))a--;
   return a;
 }
+function sortedW(){return [...S.weights].sort((a,b)=>a.date.localeCompare(b.date));}
+function poidsRef(){
+  const w=sortedW();
+  if(S.profile.autoPoids&&w.length){const l=w.slice(-3);return Math.round(l.reduce((a,x)=>a+x.kg,0)/l.length*10)/10;}
+  return num(S.profile.poids)||70;
+}
+function weighDue(){
+  if(!S.profile.autoPoids)return false;
+  if(UI.weighLater===todayKey())return false;
+  const w=sortedW();if(!w.length)return true;
+  return w[w.length-1].date<=addDays(todayKey(),-7);
+}
 function sortedAna(){return [...S.analyses].sort((a,b)=>a.date.localeCompare(b.date));}
 function lastVal(field){const l=sortedAna().filter(a=>a[field]!==null&&a[field]!==undefined);return l.length?l[l.length-1]:null;}
 function zone(){
-  const p=S.profile,w=num(p.poids)||70;
+  const p=S.profile,w=poidsRef();
   const med=num(p.medecinVal);
   if(p.medecinOn&&med>0)return {min:r0(med*0.8),max:r0(med),red:r0(med*1.15),src:'medecin'};
   const a=lastVal('dfg'),dfg=a?a.dfg:null;
@@ -329,7 +342,7 @@ function zone(){
   return {min:r0(0.8*w),max:r0(1.0*w),red:r0(1.3*w),src:'auto',dfg,w};
 }
 function kcalBesoin(){
-  const p=S.profile;const w=num(p.poids)||70,h=num(p.taille)||160;
+  const p=S.profile;const w=poidsRef(),h=num(p.taille)||160;
   const bmr=10*w+6.25*h-5*age()-161;
   const f=(ACTIVITES.find(a=>a[0]===p.activite)||ACTIVITES[2])[2];
   return Math.round(bmr*f/50)*50;
@@ -358,7 +371,7 @@ function defaultMeal(){const h=new Date().getHours()+new Date().getMinutes()/60;
 /* ---------- État de l'écran ---------- */
 const TABS=['jour','aliments','semaine','analyses','moi'];
 const NAV=[['jour','Aujourd\'hui','sun'],['aliments','Aliments','apple'],['semaine','Semaine','calendar'],['analyses','Analyses','chart'],['moi','Moi','user']];
-const UI={tab:'jour',day:todayKey(),lastToday:todayKey(),meal:defaultMeal(),sel:{},cat:'usual',scanFrom:'aliments',q:'',weekEnd:todayKey(),metric:'dfg',edit:null,cb:null,opts:null};
+const UI={tab:'jour',day:todayKey(),lastToday:todayKey(),meal:defaultMeal(),sel:{},cat:'usual',scanFrom:'aliments',q:'',weekEnd:todayKey(),metric:'dfg',weighLater:null,edit:null,cb:null,opts:null};
 
 /* ---------- Navigation ---------- */
 function buildNav(){
@@ -402,6 +415,7 @@ function rJour(){
    '<div class="hd"><div><small>'+dLong(k)+'</small><h1>'+(h>=18?'Bonsoir':'Bonjour')+' '+esc(S.profile.prenom||'')+'</h1></div><div class="logo">'+LEAF+'</div></div>'+
    (isToday?'':'<div class="daybar"><span>Vous regardez le '+dLong(k).toLowerCase()+'</span><button data-act="today">Aujourd\'hui</button></div>')+
    (al?'<div class="alert">'+ic('bell')+'<div>'+esc(al)+'</div></div>':'')+
+   (isToday&&weighDue()?'<div class="zonecard" style="display:flex;align-items:center;justify-content:space-between;gap:.6rem"><div><b>C\'est le jour de la pesée</b><div style="font-size:.85rem">Une fois par semaine, le matin à jeun.</div></div><div style="display:flex;flex-direction:column;gap:.35rem;flex:none"><button class="chip on" data-act="weigh">Noter</button><button class="chip" data-act="weighLater">Plus tard</button></div></div>':'')+
    '<div class="card"><div class="lbl">Protéines '+(isToday?'du jour':'de la journée')+'</div>'+
    '<div style="display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap;margin-top:.15rem"><span class="big" style="color:'+(st==='rouge'?'var(--re)':st==='haut'?'var(--amd)':'var(--g)')+'">'+fmt(t.p)+' g</span><span class="lbl">zone verte '+z.min+' à '+z.max+' g</span></div>'+
    '<div class="gauge"><div class="band" style="left:'+pc(z.min)+'%;width:'+(pc(z.max)-pc(z.min))+'%"></div><div class="fill" style="width:'+pc(t.p)+'%;background:'+ZCOL[st]+'"></div></div>'+
@@ -549,16 +563,18 @@ function rSemaine(){
 const METRICS={
   dfg:{lab:'DFG',full:'DFG (filtration des reins)',unit:'mL/min'},
   creat:{lab:'Créatinine',full:'Créatinine',unit:'µmol/L'},
-  acr:{lab:'Albumine / créat.',full:'Rapport albumine / créatinine (urine)',unit:'mg/mmol'}
+  acr:{lab:'Albumine / créat.',full:'Rapport albumine / créatinine (urine)',unit:'mg/mmol'},
+  poids:{lab:'Poids',full:'Poids',unit:'kg'}
 };
 function chartSVG(m){
-  const pts=sortedAna().filter(a=>a[m]!==null&&a[m]!==undefined);
+  const pts=m==='poids'?sortedW().map(w=>({date:w.date,poids:w.kg})):sortedAna().filter(a=>a[m]!==null&&a[m]!==undefined);
   if(!pts.length)return '<p class="lbl" style="margin:.6rem 0">Pas encore de valeur. Ajoutez une analyse.</p>';
   const vals=pts.map(p=>+p[m]);
   let lo,hi,refs='';
   const W=300,H=150,x0=12,x1=288,y0=12,y1=118;
   if(m==='dfg'){lo=Math.min(40,...vals)-5;hi=Math.max(100,...vals)+5;}
   else if(m==='creat'){lo=Math.min(30,...vals)-5;hi=Math.max(100,...vals)+10;}
+  else if(m==='poids'){lo=Math.floor(Math.min(...vals)-3);hi=Math.ceil(Math.max(...vals)+3);}
   else{lo=0;hi=Math.max(4,...vals)*1.2;}
   const Y=v=>y1-((v-lo)/(hi-lo))*(y1-y0);
   if(m==='dfg'){
@@ -566,15 +582,16 @@ function chartSVG(m){
     refs+='<line x1="'+x0+'" x2="'+x1+'" y1="'+Y(60)+'" y2="'+Y(60)+'" stroke="#F0997B" stroke-dasharray="4 3"/><text x="'+(x1-2)+'" y="'+(Y(60)+14)+'" text-anchor="end" font-size="11" fill="#993C1D">seuil 60</text>';
   }else if(m==='creat'){
     refs+='<rect x="'+x0+'" y="'+Y(84)+'" width="'+(x1-x0)+'" height="'+(Y(45)-Y(84))+'" fill="#E1F5EE"/><text x="'+(x1-2)+'" y="'+(Y(84)-5)+'" text-anchor="end" font-size="11" fill="#0F6E56">normes 45 à 84</text>';
-  }else{
+  }else if(m==='acr'){
     refs+='<rect x="'+x0+'" y="'+Y(3)+'" width="'+(x1-x0)+'" height="'+(Y(0)-Y(3))+'" fill="#E1F5EE"/><text x="'+(x1-2)+'" y="'+(Y(3)-5)+'" text-anchor="end" font-size="11" fill="#0F6E56">normal sous 3</text>';
   }
   const n=pts.length;
   const X=i=>n===1?(x0+x1)/2:x0+22+(i*(x1-x0-44))/(n-1);
   let line=n>1?'<polyline points="'+pts.map((p,i)=>X(i)+','+Y(+p[m])).join(' ')+'" fill="none" stroke="#0F6E56" stroke-width="2.5" stroke-linejoin="round"/>':'';
-  let dots=pts.map((p,i)=>'<circle cx="'+X(i)+'" cy="'+Y(+p[m])+'" r="'+(i===n-1?5:4)+'" fill="#0F6E56"/><text x="'+X(i)+'" y="'+(Y(+p[m])-9)+'" text-anchor="middle" font-size="12" font-weight="600" fill="#3A3330">'+(m==='acr'?fmt2(p[m]):fmt(p[m]))+'</text>').join('');
+  var dots=pts.map((p,i)=>'<circle cx="'+X(i)+'" cy="'+Y(+p[m])+'" r="'+(i===n-1?5:4)+'" fill="#0F6E56"/><text x="'+X(i)+'" y="'+(Y(+p[m])-9)+'" text-anchor="middle" font-size="12" font-weight="600" fill="#3A3330">'+(m==='acr'?fmt2(p[m]):fmt(p[m]))+'</text>').join('');
+  if(m==='poids')dots=pts.map((p,i)=>'<circle cx="'+X(i)+'" cy="'+Y(+p[m])+'" r="'+(i===n-1?5:4)+'" fill="#0F6E56"/>'+(n<=6||i===n-1||i===0?'<text x="'+X(i)+'" y="'+(Y(+p[m])-9)+'" text-anchor="middle" font-size="12" font-weight="600" fill="#3A3330">'+fmt(p[m])+'</text>':'')).join('');
   const showLab=i=>n<=5||i===0||i===n-1||i%Math.ceil(n/4)===0;
-  let labs=pts.map((p,i)=>showLab(i)?'<text x="'+X(i)+'" y="'+(y1+20)+'" text-anchor="middle" font-size="11" fill="#8A7F78">'+dMonth(p.date)+'</text>':'').join('');
+  let labs=pts.map((p,i)=>showLab(i)?'<text x="'+X(i)+'" y="'+(y1+20)+'" text-anchor="middle" font-size="11" fill="#8A7F78">'+(m==='poids'?dShort(p.date):dMonth(p.date))+'</text>':'').join('');
   return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Courbe '+METRICS[m].lab+'">'+refs+'<line x1="'+x0+'" x2="'+x1+'" y1="'+y1+'" y2="'+y1+'" stroke="#EDE5DA"/>'+line+dots+labs+'</svg>';
 }
 function rAnalyses(){
@@ -582,22 +599,44 @@ function rAnalyses(){
   const lc=lastVal('creat'),ld=lastVal('dfg');
   const list=sortedAna().reverse();
   const src=z.src==='medecin'?'D\'après le chiffre donné par votre médecin ('+fmt(S.profile.medecinVal)+' g par jour).'
-    :'Calculée avec votre poids ('+fmt(S.profile.poids)+' kg)'+(ld?' et votre dernier DFG ('+fmt(ld.dfg)+')':'')+'.';
+    :'Calculée avec votre poids ('+fmt(poidsRef())+' kg)'+(ld?' et votre dernier DFG ('+fmt(ld.dfg)+')':'')+'.';
   $('#p-analyses').innerHTML=
    '<div class="hd"><div><small>Suivi des reins</small><h1>Mes analyses</h1></div></div>'+
    (al?'<div class="alert">'+ic('bell')+'<div>'+esc(al)+'</div></div>':'')+
    '<div class="chips" data-noswipe>'+Object.keys(METRICS).map(k=>'<button class="chip'+(k===UI.metric?' on':'')+'" data-act="metric" data-arg="'+k+'">'+METRICS[k].lab+'</button>').join('')+'</div>'+
    '<div class="card" data-noswipe><div style="display:flex;justify-content:space-between;align-items:baseline"><span class="lbl">'+METRICS[UI.metric].full+'</span><span class="lbl">'+METRICS[UI.metric].unit+'</span></div>'+chartSVG(UI.metric)+'</div>'+
-   '<div class="grid2"><div class="card"><div class="lbl">Créatinine</div><div class="mid">'+(lc?fmt(lc.creat):'–')+' <span class="lbl" style="font-weight:400">µmol/L</span></div></div><div class="card"><div class="lbl">Poids</div><div class="mid">'+fmt(S.profile.poids)+' <span class="lbl" style="font-weight:400">kg</span></div></div></div>'+
+   '<div class="grid2"><div class="card"><div class="lbl">Créatinine</div><div class="mid">'+(lc?fmt(lc.creat):'–')+' <span class="lbl" style="font-weight:400">µmol/L</span></div></div><div class="card"><div class="lbl">Poids'+(S.profile.autoPoids&&S.weights.length?' (moyenne)':'')+'</div><div class="mid">'+fmt(poidsRef())+' <span class="lbl" style="font-weight:400">kg</span></div></div></div>'+
    '<div class="zonecard">Votre zone de protéines : <b>'+z.min+' à '+z.max+' g par jour</b>.<div style="font-size:.85rem;margin-top:.25rem">'+src+'</div></div>'+
    '<p class="hint">Repère général, à valider avec votre médecin.</p>'+
-   '<button class="btn" data-act="newAna">'+ic('plus')+'Nouvelle analyse</button>'+
+   '<button class="btn" data-act="weigh">'+ic('plus')+'Noter mon poids</button>'+
+   '<button class="btn2" data-act="newAna">'+ic('plus')+'Nouvelle analyse</button>'+
+   (UI.metric==='poids'?weightsHTML():
    '<div class="lbl" style="margin:.9rem .2rem .1rem">Historique des analyses</div>'+
    '<div class="card" style="padding-top:.2rem;padding-bottom:.2rem">'+(list.length?list.map(a=>{
      const parts=[];if(a.dfg!=null)parts.push('DFG '+fmt(a.dfg));if(a.creat!=null)parts.push('créat. '+fmt(a.creat));if(a.acr!=null)parts.push('alb./créat. '+fmt2(a.acr));if(a.poids!=null)parts.push(fmt(a.poids)+' kg');
      return '<div class="row" data-lp="ana" data-id="'+a.id+'"><div class="fx"><div>'+dFull(a.date)+'</div><div class="lbl">'+parts.join(' · ')+'</div></div></div>';
    }).join(''):'<p class="lbl">Aucune analyse.</p>')+'</div>'+
-   (list.length?'<p class="hint">Appui long sur une analyse pour la modifier ou la supprimer.</p>':'');
+   (list.length?'<p class="hint">Appui long sur une analyse pour la modifier ou la supprimer.</p>':''));
+}
+function weightsHTML(){
+  const w=sortedW().reverse();
+  return '<div class="lbl" style="margin:.9rem .2rem .1rem">Mes pesées</div><div class="card" style="padding-top:.2rem;padding-bottom:.2rem">'+
+   (w.length?w.map((x,i)=>{const prev=w[i+1];const d=prev?x.kg-prev.kg:null;
+     return '<div class="row" data-lp="weight" data-id="'+x.id+'"><div class="fx">'+dFull(x.date)+'</div><div><b style="font-weight:600">'+fmt(x.kg)+' kg</b>'+(d!==null&&Math.abs(d)>=0.05?' <span class="lbl">('+(d>0?'+':'−')+fmt(Math.abs(d))+')</span>':'')+'</div></div>';}).join('')
+    :'<p class="lbl">Aucune pesée pour l\'instant.</p>')+'</div>'+
+   (w.length?'<p class="hint">Appui long sur une pesée pour la modifier ou la supprimer.</p>':'')+
+   '<p class="hint">'+(S.profile.autoPoids?'Les repères se recalculent à chaque pesée, avec la moyenne des 3 dernières.':'Recalcul automatique coupé : les repères utilisent le poids indiqué dans Moi.')+'</p>';
+}
+function weighForm(w){
+  w=w||{id:null,date:todayKey(),kg:''};
+  UI.edit={wId:w.id};
+  const last=sortedW().slice(-1)[0];
+  openSheet('<h2>'+(w.id?'Modifier la pesée':'Noter mon poids')+'</h2>'+
+   '<label class="field"><span>Poids (kg)</span><input id="w-kg" inputmode="decimal" value="'+(w.kg===''?'':fmt(w.kg))+'" placeholder="'+(last?fmt(last.kg):fmt(S.profile.poids))+'"></label>'+
+   '<label class="field"><span>Date</span><input id="w-date" type="date" value="'+w.date+'" max="'+todayKey()+'"></label>'+
+   '<p class="hint">Le mieux : le matin, à jeun, après être passée aux toilettes.</p><div class="err" id="w-err"></div>'+
+   '<button class="btn" data-act="weighSave">Enregistrer</button>'+(w.id?'<button class="btn-danger" data-act="weighDel">Supprimer</button>':'')+'<button class="btn2" data-act="closeSheet">Annuler</button>');
+  setTimeout(()=>{const i=$('#w-kg');if(i&&!w.id)i.focus();},150);
 }
 function anaForm(a){
   a=a||{id:null,date:todayKey(),dfg:null,creat:null,acr:null,poids:null};
@@ -623,9 +662,11 @@ function rMoi(){
    '<div class="prow"><span>Date de naissance</span><input type="date" data-pf="naissance" value="'+esc(p.naissance)+'" aria-label="Date de naissance"></div>'+
    '<div class="prow"><span>Âge</span><span class="lbl" style="font-size:1rem">'+age()+' ans</span></div>'+
    '<div class="prow"><span>Taille (cm)</span><input inputmode="decimal" data-pf="taille" value="'+esc(fmt(p.taille))+'" aria-label="Taille en centimètres"></div>'+
-   '<div class="prow"><span>Poids (kg)</span><input inputmode="decimal" data-pf="poids" value="'+esc(fmt(p.poids))+'" aria-label="Poids en kilos"></div>'+
+   (p.autoPoids&&S.weights.length?'<div class="prow"><span>Poids</span><span class="lbl" style="font-size:1rem">'+fmt(poidsRef())+' kg (moyenne des pesées)</span></div>'
+     :'<div class="prow"><span>Poids (kg)</span><input inputmode="decimal" data-pf="poids" value="'+esc(fmt(p.poids))+'" aria-label="Poids en kilos"></div>')+
    '<div class="prow"><span>Activité</span><select data-pf="activite" aria-label="Activité">'+ACTIVITES.map(a=>'<option value="'+a[0]+'"'+(a[0]===p.activite?' selected':'')+'>'+a[1]+'</option>').join('')+'</select></div>'+
    '</div>'+
+   '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:.6rem"><div><div>Recalcul avec mes pesées</div><div class="lbl">Les repères suivent votre poids</div></div><button class="switch'+(p.autoPoids?' on':'')+'" data-act="toggleAuto" aria-label="Recalcul automatique avec les pesées" aria-pressed="'+(p.autoPoids?'true':'false')+'"></button></div></div>'+
    '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:.6rem"><div><div>Chiffre de mon médecin</div><div class="lbl">Remplace le calcul automatique</div></div><button class="switch'+(p.medecinOn?' on':'')+'" data-act="toggleMed" aria-label="Utiliser le chiffre du médecin" aria-pressed="'+(p.medecinOn?'true':'false')+'"></button></div>'+
    (p.medecinOn?'<label class="field"><span>Protéines par jour conseillées par le médecin (g)</span><input inputmode="decimal" data-pf="medecinVal" value="'+esc(p.medecinVal?fmt(p.medecinVal):'')+'" placeholder="60"></label>':'')+
    '</div>'+
@@ -634,7 +675,7 @@ function rMoi(){
    '<div class="grid2"><button class="btn2" data-act="backup">'+ic('download')+'Sauvegarder</button><button class="btn2" data-act="restore">'+ic('upload')+'Restaurer</button></div>'+
    '<p class="hint">'+(S.lastBackup?'Dernière sauvegarde : '+dFull(S.lastBackup)+'.':'Aucune sauvegarde pour l\'instant.')+' La sauvegarde est un petit fichier à garder, pour tout récupérer en cas de changement de téléphone.</p>'+
    '<button class="btn2" data-act="report">'+ic('file')+'Bilan pour le médecin</button>'+
-   '<div class="card lbl" style="font-size:.82rem"><b style="color:var(--ink);font-weight:600">Comment l\'appli calcule</b><br>Protéines : 0,8 à 1 g par kilo de poids et par jour quand le DFG est à 60 ou plus ; autour de 0,8 g par kilo en dessous de 60. Calories : selon l\'âge, la taille, le poids et l\'activité. Les portions sont des estimations sans balance. Ce sont des repères généraux, à valider avec votre médecin.</div>'+
+   '<div class="card lbl" style="font-size:.82rem"><b style="color:var(--ink);font-weight:600">Comment l\'appli calcule</b><br>Protéines : 0,8 à 1 g par kilo de poids et par jour quand le DFG est à 60 ou plus ; autour de 0,8 g par kilo en dessous de 60. Calories : selon l\'âge, la taille, le poids et l\'activité. Avec le recalcul activé, le poids utilisé est la moyenne de vos 3 dernières pesées. Les portions sont des estimations sans balance. Ce sont des repères généraux, à valider avec votre médecin.</div>'+
    '<p class="hint" style="text-align:center">Ma Copine · version '+VERSION+'</p>';
 }
 function applyText(){const t=S.profile.texte||1;document.documentElement.className=t===2?'t2':t===3?'t3':'';}
@@ -652,12 +693,13 @@ function reportHTML(){
   const days=[];for(let i=0;i<14;i++){const k=addDays(today,-i),t=totals(k);if(t.n)days.push([k,t]);}
   const cell=v=>v==null?'–':fmt(v);
   return '<div class="rep"><h1>Bilan alimentaire de '+esc(p.prenom)+'</h1><div class="small">Édité le '+dFull(today)+' avec l\'application Ma Copine</div>'+
-   '<h3>Profil</h3><table><tr><th>Âge</th><td>'+age()+' ans</td><th>Taille</th><td>'+fmt(p.taille)+' cm</td></tr><tr><th>Poids</th><td>'+fmt(p.poids)+' kg</td><th>Activité</th><td>'+act+'</td></tr></table>'+
+   '<h3>Profil</h3><table><tr><th>Âge</th><td>'+age()+' ans</td><th>Taille</th><td>'+fmt(p.taille)+' cm</td></tr><tr><th>Poids</th><td>'+fmt(poidsRef())+' kg</td><th>Activité</th><td>'+act+'</td></tr></table>'+
    '<h3>Repères utilisés</h3><table><tr><th>Zone de protéines</th><td>'+z.min+' à '+z.max+' g/jour ('+(z.src==='medecin'?'chiffre du médecin':'repère général selon le poids et le DFG')+')</td></tr><tr><th>Calories</th><td>environ '+kcalBesoin()+' kcal/jour</td></tr></table>'+
    '<h3>Moyennes des apports</h3><table><tr><th>Période</th><th>Jours notés</th><th>Protéines/jour</th><th>Calories/jour</th></tr>'+
    '<tr><td>7 derniers jours</td><td>'+a7.c+'</td><td>'+(a7.c?fmt(a7.p)+' g':'–')+'</td><td>'+(a7.c?r0(a7.k)+' kcal':'–')+'</td></tr>'+
    '<tr><td>30 derniers jours</td><td>'+a30.c+'</td><td>'+(a30.c?fmt(a30.p)+' g':'–')+'</td><td>'+(a30.c?r0(a30.k)+' kcal':'–')+'</td></tr></table>'+
    '<h3>Analyses</h3><table><tr><th>Date</th><th>DFG</th><th>Créatinine</th><th>Alb./créat.</th></tr>'+(ana.length?ana.map(a=>'<tr><td>'+dFull(a.date)+'</td><td>'+cell(a.dfg)+'</td><td>'+cell(a.creat)+'</td><td>'+(a.acr==null?'–':fmt2(a.acr))+'</td></tr>').join(''):'<tr><td colspan="4">Aucune</td></tr>')+'</table>'+
+   (S.weights.length?'<h3>Pesées</h3><table><tr><th>Date</th><th>Poids</th></tr>'+sortedW().reverse().slice(0,10).map(w=>'<tr><td>'+dFull(w.date)+'</td><td>'+fmt(w.kg)+' kg</td></tr>').join('')+'</table>':'')+
    '<h3>Détail des 14 derniers jours</h3><table><tr><th>Jour</th><th>Protéines</th><th>Calories</th></tr>'+(days.length?days.map(d=>'<tr><td>'+dLong(d[0])+'</td><td>'+fmt(d[1].p)+' g</td><td>'+r0(d[1].kc)+' kcal</td></tr>').join(''):'<tr><td colspan="3">Aucun jour noté</td></tr>')+'</table>'+
    '<p class="small">Unités : DFG en mL/min/1,73 m², créatinine en µmol/L, rapport albumine/créatinine en mg/mmol. Les quantités sont estimées à partir de portions simples, sans pesée.</p></div>';
 }
@@ -855,7 +897,7 @@ const ACT={
     if(Object.values(vals).every(v=>v===null)){$('#an-err').textContent='Remplissez au moins une valeur.';return;}
     let a=UI.edit.anaId?S.analyses.find(x=>x.id===UI.edit.anaId):null;
     if(a)Object.assign(a,{date},vals);else{a=Object.assign({id:uid(),date},vals);S.analyses.push(a);}
-    if(vals.poids!==null){const later=S.analyses.some(x=>x.id!==a.id&&x.poids!=null&&x.date>date);if(!later)S.profile.poids=vals.poids;}
+    if(vals.poids!==null){const later=S.analyses.some(x=>x.id!==a.id&&x.poids!=null&&x.date>date)||S.weights.some(x=>x.date>date);if(!later)S.profile.poids=vals.poids;const same=S.weights.find(x=>x.date===date);if(same)same.kg=vals.poids;else S.weights.push({id:uid(),date,kg:vals.poids});}
     save();closeSheet();rAnalyses();
     toast(dfgAlert()?'Analyse enregistrée. Lisez le message en haut.':'Analyse enregistrée');
   },
@@ -893,6 +935,27 @@ const ACT={
     addItems([{fid:null,nom,portion:'saisie rapide',p,kcal:k,q:1}],m);
     closeSheet();rJour();toast('Ajouté au '+mealLab(m).toLowerCase());
   },
+  weigh:()=>weighForm(null),
+  weighLater:()=>{UI.weighLater=todayKey();rJour();},
+  weighSave:()=>{
+    const kg=num($('#w-kg').value),date=$('#w-date').value;
+    if(kg===null||kg<25||kg>250){$('#w-err').textContent='Indiquez un poids valide.';return;}
+    if(!date){$('#w-err').textContent='Indiquez la date.';return;}
+    const z0=zone(),k0=kcalBesoin();
+    if(UI.edit.wId){const w=S.weights.find(x=>x.id===UI.edit.wId);if(w)Object.assign(w,{kg,date});}
+    else{const same=S.weights.find(x=>x.date===date);if(same)same.kg=kg;else S.weights.push({id:uid(),date,kg});}
+    if(!S.weights.some(x=>x.date>date))S.profile.poids=kg;
+    save();
+    const z1=zone(),k1=kcalBesoin();
+    if(S.profile.autoPoids&&(z1.min!==z0.min||z1.max!==z0.max||k1!==k0)){
+      openSheet('<h2>Vos repères ont changé</h2><p>Avec vos dernières pesées (moyenne '+fmt(poidsRef())+' kg) :</p>'+
+       '<div class="zonecard">Protéines : <b>'+z1.min+' à '+z1.max+' g par jour</b> <span style="font-size:.85rem">(avant '+z0.min+' à '+z0.max+' g)</span><br>Calories : <b>'+k1.toLocaleString('fr-FR')+' kcal par jour</b> <span style="font-size:.85rem">(avant '+k0.toLocaleString('fr-FR')+')</span></div>'+
+       '<button class="btn" data-act="closeSheet">D\'accord</button>');
+    }else{closeSheet();toast('Poids enregistré');}
+    render();
+  },
+  weighDel:()=>{const id=UI.edit.wId;confirmSheet('Supprimer cette pesée ?','Elle sera effacée de votre suivi.','Supprimer',()=>{S.weights=S.weights.filter(x=>x.id!==id);const l=sortedW().slice(-1)[0];if(l)S.profile.poids=l.kg;save();render();toast('Pesée supprimée');});},
+  toggleAuto:()=>{S.profile.autoPoids=!S.profile.autoPoids;save();rMoi();toast(S.profile.autoPoids?'Recalcul avec les pesées activé':'Recalcul avec les pesées coupé');},
   cbOk:()=>{const cb=UI.cb;UI.cb=null;closeSheet();if(cb)cb();},
   // fenêtres d'appui long
   itQ:d=>{UI.edit.q=Math.max(0.5,UI.edit.q+(+d));$('#it-q').textContent=fmt(UI.edit.q);},
@@ -934,6 +997,8 @@ function longPress(el){
   }else if(kind==='habit'){
     const h=S.habits.find(x=>x.id===id);if(!h)return;
     openSheet('<h2>'+esc(h.nom)+'</h2><button class="btn2" data-act="habitRename" data-arg="'+id+'">Renommer</button><button class="btn-danger" data-act="habitDel" data-arg="'+id+'">Supprimer</button><button class="btn2" data-act="closeSheet">Fermer</button>');
+  }else if(kind==='weight'){
+    const w=S.weights.find(x=>x.id===id);if(w)weighForm(w);
   }else if(kind==='ana'){
     const a=S.analyses.find(x=>x.id===id);if(!a)return;
     openSheet('<h2>Analyse du '+dFull(a.date)+'</h2><button class="btn2" data-act="anaEdit" data-arg="'+id+'">Modifier</button><button class="btn-danger" data-act="anaDel" data-arg="'+id+'">Supprimer</button><button class="btn2" data-act="closeSheet">Fermer</button>');
